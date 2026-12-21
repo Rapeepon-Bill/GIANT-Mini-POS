@@ -2,8 +2,8 @@ import Link from 'next/link';
 import './globals.css';
 
 export const metadata = {
-  title: 'Mini POS',
-  description: 'ระบบขายของร้านเล็ก',
+  title: 'ไจแอ้น ปตท.เขาตานก',
+  description: 'ระบบขายหน้าร้าน ไจแอ้น ปตท.เขาตานก',
 };
 
 export default function RootLayout({ children }) {
@@ -12,7 +12,7 @@ export default function RootLayout({ children }) {
       <body>
         <header className="navbar">
           <div className="navbar-inner">
-            <span className="brand">Mini POS</span>
+            <span className="brand">ไจแอ้น ปตท.เขาตานก</span>
             <nav className="nav-links">
               <Link href="/">สินค้า</Link>
               <Link href="/sell">ขายของ</Link>
