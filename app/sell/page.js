@@ -16,34 +16,79 @@ function typeRank(t) {
   return i === -1 ? 99 : i;
 }
 
-// สไตล์ปุ่มชนิด และปุ่มรายการ
+// ---- สไตล์ปุ่มขนาดใหญ่สำหรับสัมผัสบน iPad ----
+// touchAction: กัน iPad ซูมเมื่อกดปุ่มรัวๆ, userSelect: กันข้อความถูกเลือกค้าง
+const tap = { touchAction: 'manipulation', userSelect: 'none', WebkitUserSelect: 'none' };
+
 const chip = (active) => ({
-  padding: '8px 20px',
+  ...tap,
+  minHeight: 52,
+  padding: '10px 24px',
   borderRadius: 999,
-  border: '1px solid #d1d5db',
+  border: active ? '2px solid #2563eb' : '1px solid #d1d5db',
   background: active ? '#2563eb' : '#fff',
   color: active ? '#fff' : '#222',
+  fontSize: '1.15rem',
   cursor: 'pointer',
-  fontSize: '1rem',
 });
 
 const itemBtn = (active, disabled) => ({
+  ...tap,
   textAlign: 'left',
-  padding: '10px 12px',
-  borderRadius: 8,
-  border: active ? '2px solid #2563eb' : '1px solid #d1d5db',
+  minHeight: 92,
+  padding: 12,
+  borderRadius: 12,
+  border: active ? '3px solid #2563eb' : '1px solid #d1d5db',
   background: active ? '#dbeafe' : '#fff',
   color: '#222',
   cursor: disabled ? 'not-allowed' : 'pointer',
-  opacity: disabled ? 0.5 : 1,
+  opacity: disabled ? 0.45 : 1,
   lineHeight: 1.35,
+  fontSize: '1.05rem',
 });
+
+const keyBtn = {
+  ...tap,
+  minHeight: 64,
+  fontSize: '1.6rem',
+  background: '#fff',
+  color: '#222',
+  border: '1px solid #d1d5db',
+  borderRadius: 12,
+};
+
+const stepBtn = {
+  ...tap,
+  width: 64,
+  minHeight: 64,
+  fontSize: '2rem',
+  background: '#e5e7eb',
+  color: '#222',
+  border: 'none',
+  borderRadius: 12,
+  padding: 0,
+};
+
+const miniBtn = {
+  ...tap,
+  minWidth: 44,
+  minHeight: 44,
+  fontSize: '1.3rem',
+  background: '#e5e7eb',
+  color: '#222',
+  border: 'none',
+  borderRadius: 8,
+  padding: 0,
+};
+
+const MAX_QTY = 999;
 
 export default function SellPage() {
   const [menu, setMenu] = useState([]);
   const [activeType, setActiveType] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
-  const [qty, setQty] = useState('1');
+  const [qty, setQty] = useState('1'); // เก็บเป็นข้อความตัวเลขที่กดจากแป้นบนหน้าจอ
+  const [qtyFresh, setQtyFresh] = useState(true); // true = ตัวเลขแรกที่กดจะแทนค่าเดิม
   const [cart, setCart] = useState([]); // [{ id, name, size, price, qty }]
   const [message, setMessage] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -71,13 +116,38 @@ export default function SellPage() {
   const items = menu.filter((p) => typeOf(p) === currentType);
 
   const selected = menu.find((p) => p.id === selectedId);
-  const qtyNum = parseInt(qty, 10);
+  const qtyNum = parseInt(qty || '0', 10);
   const lineTotal = selected && qtyNum > 0 ? Number(selected.price) * qtyNum : 0;
   const cartTotal = cart.reduce((sum, c) => sum + c.price * c.qty, 0);
 
   function chooseType(t) {
     setActiveType(t);
     setSelectedId(null); // เปลี่ยนชนิดแล้วเคลียร์รายการที่เลือก
+  }
+
+  // ---- แป้นตัวเลขบนหน้าจอ (ไม่ใช้แป้นพิมพ์ของ iPad) ----
+  function pressDigit(d) {
+    const base = qtyFresh ? '' : qty;
+    const next = (base + d).replace(/^0+/, '').slice(0, 3);
+    setQty(next);
+    setQtyFresh(false);
+  }
+  function backspace() {
+    setQty(qty.slice(0, -1));
+    setQtyFresh(false);
+  }
+  function clearQty() {
+    setQty('');
+    setQtyFresh(false);
+  }
+  function step(delta) {
+    const next = Math.min(MAX_QTY, Math.max(1, (qtyNum || 0) + delta));
+    setQty(String(next));
+    setQtyFresh(true);
+  }
+  function resetQty() {
+    setQty('1');
+    setQtyFresh(true);
   }
 
   // เพิ่มลงตะกร้า (ถ้ามีเมนูเดียวกันอยู่แล้วให้บวกจำนวน)
@@ -108,7 +178,14 @@ export default function SellPage() {
       ];
     });
     setSelectedId(null);
-    setQty('1');
+    resetQty();
+  }
+
+  // ปรับจำนวนในตะกร้า (ลดจนเหลือ 0 = เอาออก)
+  function changeCartQty(id, delta) {
+    setCart((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, qty: c.qty + delta } : c)).filter((c) => c.qty > 0)
+    );
   }
 
   function removeFromCart(id) {
@@ -144,106 +221,178 @@ export default function SellPage() {
 
       {message && <div className={`message ${message.type}`}>{message.text}</div>}
 
-      <div className="card">
-        {/* ขั้นที่ 1: เลือกชนิด */}
-        <label>1. เลือกชนิด</label>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-          {types.map((t) => (
-            <button key={t} type="button" style={chip(t === currentType)} onClick={() => chooseType(t)}>
-              {t}
-            </button>
-          ))}
-        </div>
-
-        {/* ขั้นที่ 2: เลือกส่วนผสมภายในชนิดนั้น */}
-        <label>2. เลือกส่วนผสม</label>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-            gap: 8,
-            marginBottom: 16,
-          }}
-        >
-          {items.length === 0 && <span className="muted">ไม่มีรายการ</span>}
-          {items.map((p) => {
-            const out = p.sellable_qty === 0;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                disabled={out}
-                style={itemBtn(p.id === selectedId, out)}
-                onClick={() => setSelectedId(p.id)}
-              >
-                <div style={{ fontWeight: 600 }}>{p.name}</div>
-                <div>{Number(p.price).toLocaleString('th-TH')} บาท</div>
-                <div className="muted" style={{ fontSize: '0.85rem' }}>
-                  {out ? 'หมด' : p.sellable_qty != null ? `ขายได้อีก ${p.sellable_qty}` : ''}
-                </div>
+      {/* iPad แนวนอน/แนวตั้ง: ซ้าย = เลือกสินค้า, ขวา = จำนวน + ตะกร้า (จอแคบจะเรียงต่อกัน) */}
+      <div className="sell-layout">
+        {/* ซ้าย: เลือกชนิด แล้วเลือกส่วนผสม */}
+        <div className="card">
+          <label>1. เลือกชนิด</label>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+            {types.map((t) => (
+              <button key={t} type="button" style={chip(t === currentType)} onClick={() => chooseType(t)}>
+                {t}
               </button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
 
-        {/* ขั้นที่ 3: จำนวน */}
-        <div className="form-row">
-          <div style={{ maxWidth: 160 }}>
-            <label>3. จำนวน</label>
-            <input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} />
+          <label>2. เลือกส่วนผสม</label>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+              gap: 10,
+            }}
+          >
+            {items.length === 0 && <span className="muted">ไม่มีรายการ</span>}
+            {items.map((p) => {
+              const out = p.sellable_qty === 0;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={out}
+                  style={itemBtn(p.id === selectedId, out)}
+                  onClick={() => setSelectedId(p.id)}
+                >
+                  <div style={{ fontWeight: 600 }}>{p.name}</div>
+                  <div>{Number(p.price).toLocaleString('th-TH')} บาท</div>
+                  <div className="muted" style={{ fontSize: '0.9rem' }}>
+                    {out ? 'หมด' : p.sellable_qty != null ? `ขายได้อีก ${p.sellable_qty}` : ''}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
-        <p className="muted" style={{ marginBottom: 12 }}>
-          {selected ? `${selected.name} (${typeOf(selected)}) ` : 'ยังไม่ได้เลือกรายการ '}
-          ราคา: <strong>{lineTotal.toLocaleString('th-TH')}</strong> บาท
-        </p>
-        <button type="button" onClick={addToCart} disabled={!selected}>
-          เพิ่มลงตะกร้า
-        </button>
-      </div>
 
-      {/* ตะกร้า */}
-      <div className="card">
-        <h2 style={{ fontSize: '1.1rem', marginBottom: 8 }}>ตะกร้า</h2>
-        {cart.length === 0 ? (
-          <p className="muted">ยังไม่มีรายการ</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>สินค้า</th>
-                <th className="text-right">ราคา</th>
-                <th className="text-right">จำนวน</th>
-                <th className="text-right">รวม</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {cart.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    {c.name} ({c.size})
-                  </td>
-                  <td className="text-right">{c.price.toLocaleString('th-TH')}</td>
-                  <td className="text-right">{c.qty}</td>
-                  <td className="text-right">{(c.price * c.qty).toLocaleString('th-TH')}</td>
-                  <td>
-                    <button className="btn-danger" onClick={() => removeFromCart(c.id)}>
-                      เอาออก
-                    </button>
-                  </td>
-                </tr>
+        {/* ขวา: จำนวน (แป้นตัวเลข) และตะกร้า */}
+        <div>
+          <div className="card">
+            <label>3. จำนวน</label>
+            <p style={{ minHeight: 28, marginBottom: 8 }}>
+              {selected ? (
+                <>
+                  <strong>{selected.name}</strong> ({typeOf(selected)}) · {lineTotal.toLocaleString('th-TH')} บาท
+                </>
+              ) : (
+                <span className="muted">ยังไม่ได้เลือกรายการ</span>
+              )}
+            </p>
+
+            {/* ปุ่ม − จำนวน + */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <button type="button" style={stepBtn} onClick={() => step(-1)}>
+                −
+              </button>
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 64,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '2.4rem',
+                  fontWeight: 700,
+                  background: '#f3f4f6',
+                  borderRadius: 12,
+                }}
+              >
+                {qty || '0'}
+              </div>
+              <button type="button" style={stepBtn} onClick={() => step(1)}>
+                +
+              </button>
+            </div>
+
+            {/* แป้นตัวเลข 0-9 */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                <button key={d} type="button" style={keyBtn} onClick={() => pressDigit(d)}>
+                  {d}
+                </button>
               ))}
-            </tbody>
-          </table>
-        )}
+              <button type="button" style={{ ...keyBtn, fontSize: '1.2rem' }} onClick={clearQty}>
+                ล้าง
+              </button>
+              <button type="button" style={keyBtn} onClick={() => pressDigit('0')}>
+                0
+              </button>
+              <button type="button" style={keyBtn} onClick={backspace}>
+                ⌫
+              </button>
+            </div>
 
-        <p style={{ fontSize: '1.3rem', margin: '12px 0' }}>
-          ยอดรวม: <strong>{cartTotal.toLocaleString('th-TH')}</strong> บาท
-        </p>
-        <button onClick={handleCheckout} disabled={saving || cart.length === 0}>
-          {saving ? 'กำลังบันทึก...' : 'ขาย'}
-        </button>
+            <button
+              type="button"
+              onClick={addToCart}
+              disabled={!selected}
+              style={{ ...tap, width: '100%', minHeight: 56, fontSize: '1.2rem' }}
+            >
+              เพิ่มลงตะกร้า
+            </button>
+          </div>
+
+          {/* ตะกร้า */}
+          <div className="card">
+            <h2 style={{ fontSize: '1.1rem', marginBottom: 8 }}>ตะกร้า</h2>
+            {cart.length === 0 ? (
+              <p className="muted">ยังไม่มีรายการ</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>สินค้า</th>
+                    <th className="text-right">จำนวน</th>
+                    <th className="text-right">รวม</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        {c.name} ({c.size})
+                        <div className="muted" style={{ fontSize: '0.85rem' }}>
+                          {c.price.toLocaleString('th-TH')} บาท
+                        </div>
+                      </td>
+                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                        <button type="button" style={miniBtn} onClick={() => changeCartQty(c.id, -1)}>
+                          −
+                        </button>
+                        <span style={{ display: 'inline-block', minWidth: 32, textAlign: 'center' }}>{c.qty}</span>
+                        <button type="button" style={miniBtn} onClick={() => changeCartQty(c.id, 1)}>
+                          +
+                        </button>
+                      </td>
+                      <td className="text-right">{(c.price * c.qty).toLocaleString('th-TH')}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-danger"
+                          style={{ ...tap, minHeight: 44 }}
+                          onClick={() => removeFromCart(c.id)}
+                        >
+                          ลบ
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            <p style={{ fontSize: '1.5rem', margin: '12px 0' }}>
+              ยอดรวม: <strong>{cartTotal.toLocaleString('th-TH')}</strong> บาท
+            </p>
+            <button
+              onClick={handleCheckout}
+              disabled={saving || cart.length === 0}
+              style={{ ...tap, width: '100%', minHeight: 64, fontSize: '1.3rem' }}
+            >
+              {saving ? 'กำลังบันทึก...' : 'ขาย'}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
