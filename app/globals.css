@@ -169,3 +169,26 @@ button:disabled {
 .text-right {
   text-align: right;
 }
+
+/* ===== หน้าขาย (รองรับ iPad) ===== */
+.container,
+.navbar-inner {
+  max-width: 1200px;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+.sell-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 700px) {
+  .sell-layout {
+    grid-template-columns: 1fr;
+  }
+}
