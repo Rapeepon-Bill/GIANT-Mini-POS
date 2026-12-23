@@ -4,6 +4,10 @@ import './globals.css';
 export const metadata = {
   title: 'ไจแอ้น ปตท.เขาตานก',
   description: 'ระบบขายหน้าร้าน ไจแอ้น ปตท.เขาตานก',
+  icons: {
+    icon: '/apple-icon.png',
+    apple: '/apple-icon.png',
+  },
 };
 
 export default function RootLayout({ children }) {
