@@ -89,6 +89,7 @@ export default function SellPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [qty, setQty] = useState('1'); // เก็บเป็นข้อความตัวเลขที่กดจากแป้นบนหน้าจอ
   const [qtyFresh, setQtyFresh] = useState(true); // true = ตัวเลขแรกที่กดจะแทนค่าเดิม
+  const [showPad, setShowPad] = useState(false); // แป้นตัวเลขจะขึ้นหลังจากแตะที่ตัวเลขจำนวน
   const [cart, setCart] = useState([]); // [{ id, name, size, price, qty }]
   const [message, setMessage] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -149,6 +150,11 @@ export default function SellPage() {
     setQty('1');
     setQtyFresh(true);
   }
+  // แตะที่ตัวเลขจำนวนเพื่อเปิด/ปิดแป้นตัวเลข (ตอนเปิดใหม่ ตัวเลขแรกที่กดจะแทนค่าเดิม)
+  function togglePad() {
+    if (!showPad) setQtyFresh(true);
+    setShowPad(!showPad);
+  }
 
   // เพิ่มลงตะกร้า (ถ้ามีเมนูเดียวกันอยู่แล้วให้บวกจำนวน)
   function addToCart() {
@@ -179,6 +185,7 @@ export default function SellPage() {
     });
     setSelectedId(null);
     resetQty();
+    setShowPad(false);
   }
 
   // ปรับจำนวนในตะกร้า (ลดจนเหลือ 0 = เอาออก)
@@ -283,43 +290,63 @@ export default function SellPage() {
               <button type="button" style={stepBtn} onClick={() => step(-1)}>
                 −
               </button>
-              <div
+              <button
+                type="button"
+                onClick={togglePad}
                 style={{
+                  ...tap,
                   flex: 1,
                   minHeight: 64,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
                   fontSize: '2.4rem',
                   fontWeight: 700,
-                  background: '#f3f4f6',
+                  background: showPad ? '#dbeafe' : '#f3f4f6',
+                  color: '#222',
+                  border: showPad ? '2px solid #2563eb' : '1px solid #d1d5db',
                   borderRadius: 12,
+                  padding: 0,
                 }}
               >
                 {qty || '0'}
-              </div>
+              </button>
               <button type="button" style={stepBtn} onClick={() => step(1)}>
                 +
               </button>
             </div>
 
-            {/* แป้นตัวเลข 0-9 */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                <button key={d} type="button" style={keyBtn} onClick={() => pressDigit(d)}>
-                  {d}
+            {!showPad && (
+              <p className="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
+                แตะที่ตัวเลขเพื่อพิมพ์จำนวน
+              </p>
+            )}
+
+            {/* แป้นตัวเลข 0-9 (ขึ้นหลังจากแตะที่ตัวเลขจำนวน) */}
+            {showPad && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 8 }}>
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                    <button key={d} type="button" style={keyBtn} onClick={() => pressDigit(d)}>
+                      {d}
+                    </button>
+                  ))}
+                  <button type="button" style={{ ...keyBtn, fontSize: '1.2rem' }} onClick={clearQty}>
+                    ล้าง
+                  </button>
+                  <button type="button" style={keyBtn} onClick={() => pressDigit('0')}>
+                    0
+                  </button>
+                  <button type="button" style={keyBtn} onClick={backspace}>
+                    ⌫
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPad(false)}
+                  style={{ ...tap, width: '100%', minHeight: 52, fontSize: '1.1rem', background: '#6b7280' }}
+                >
+                  ตกลง
                 </button>
-              ))}
-              <button type="button" style={{ ...keyBtn, fontSize: '1.2rem' }} onClick={clearQty}>
-                ล้าง
-              </button>
-              <button type="button" style={keyBtn} onClick={() => pressDigit('0')}>
-                0
-              </button>
-              <button type="button" style={keyBtn} onClick={backspace}>
-                ⌫
-              </button>
-            </div>
+              </div>
+            )}
 
             <button
               type="button"
