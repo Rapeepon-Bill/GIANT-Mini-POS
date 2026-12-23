@@ -1,5 +1,13 @@
 import Link from 'next/link';
+import { Prompt } from 'next/font/google';
 import './globals.css';
+
+// ฟอนต์ Prompt (ไทยแบบไม่มีหัว) โหลดผ่าน Next.js ไม่ต้องลิงก์ฟอนต์เอง
+const prompt = Prompt({
+  subsets: ['thai', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+});
 
 export const metadata = {
   title: 'ไจแอ้น ปตท.เขาตานก',
@@ -13,7 +21,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="th">
-      <body>
+      <body className={prompt.className}>
         <header className="navbar">
           <div className="navbar-inner">
             <span className="brand">ไจแอ้น ปตท.เขาตานก</span>
