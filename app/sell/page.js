@@ -87,6 +87,49 @@ const miniBtn = {
 };
 
 const MAX_QTY = 999;
+const MAX_RECEIVED_DIGITS = 6; // ยอดเงินที่รับ ใส่ได้สูงสุด 999,999 บาท
+
+const fmt = (n) => Number(n).toLocaleString('th-TH');
+
+// ---- ป๊อปอัปรับเงิน ----
+const overlay = {
+  position: 'fixed',
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+  background: 'rgba(0, 0, 0, 0.5)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: 12,
+  zIndex: 1000,
+};
+
+const modalBox = {
+  background: '#fff',
+  borderRadius: 16,
+  padding: 18,
+  width: '100%',
+  maxWidth: 440,
+  maxHeight: '94vh',
+  overflowY: 'auto',
+  boxShadow: '0 10px 30px rgba(0, 0, 0, 0.3)',
+};
+
+const rowStyle = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', padding: '4px 0' };
+
+const quickBtn = {
+  ...tap,
+  flex: '1 1 auto',
+  minHeight: 44,
+  fontSize: '1.05rem',
+  background: '#dbeafe',
+  color: '#1e40af',
+  border: 'none',
+  borderRadius: 10,
+  padding: '0 10px',
+};
 
 export default function SellPage() {
   const [menu, setMenu] = useState([]);
@@ -98,6 +141,10 @@ export default function SellPage() {
   const [cart, setCart] = useState([]); // [{ id, name, size, price, qty }]
   const [message, setMessage] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [payOpen, setPayOpen] = useState(false); // ป๊อปอัปรับเงิน
+  const [received, setReceived] = useState(''); // ยอดเงินที่ได้รับ (ข้อความตัวเลข)
+  const [paid, setPaid] = useState(null); // ผลหลังขายสำเร็จ { total, received, change }
+  const [payError, setPayError] = useState(null);
 
   // โหลดเมนูที่เปิดขาย จาก view pos_menu
   async function loadMenu() {
@@ -116,6 +163,16 @@ export default function SellPage() {
     loadMenu();
   }, []);
 
+  // ล็อกการเลื่อนหน้าจอด้านหลัง ขณะที่ป๊อปอัปเปิดอยู่
+  useEffect(() => {
+    if (!payOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [payOpen]);
+
   // ชนิดทั้งหมดที่มีในเมนู เรียงตาม TYPE_ORDER
   const types = [...new Set(menu.map(typeOf))].sort((a, b) => typeRank(a) - typeRank(b));
   const currentType = activeType && types.includes(activeType) ? activeType : types[0];
@@ -125,6 +182,7 @@ export default function SellPage() {
   const qtyNum = parseInt(qty || '0', 10);
   const lineTotal = selected && qtyNum > 0 ? Number(selected.price) * qtyNum : 0;
   const cartTotal = cart.reduce((sum, c) => sum + c.price * c.qty, 0);
+  const receivedNum = Number(received || '0');
 
   function chooseType(t) {
     setActiveType(t);
@@ -204,25 +262,51 @@ export default function SellPage() {
     setCart((prev) => prev.filter((c) => c.id !== id));
   }
 
-  // กดขาย: เรียกฟังก์ชัน checkout_pos_order ในฐานข้อมูล
-  // ฟังก์ชันนี้ตรวจสต็อกตามสูตร สร้างบิล และตัดสต็อกให้ในครั้งเดียว ถ้าสต็อกไม่พอจะ error พร้อมบอกวัตถุดิบที่ขาด
-  async function handleCheckout() {
+  // ---- ป๊อปอัปรับเงิน: กดขาย -> ใส่ยอดเงินที่ได้รับ -> ดูเงินทอน -> ยืนยันขาย ----
+  function openPay() {
     if (cart.length === 0) return;
+    setReceived('');
+    setPaid(null);
+    setPayError(null);
+    setPayOpen(true);
+  }
+  function closePay() {
+    if (saving) return;
+    setPayOpen(false);
+    setPaid(null);
+    setPayError(null);
+  }
+  function payDigit(d) {
+    setReceived((prev) => (prev + d).replace(/^0+/, '').slice(0, MAX_RECEIVED_DIGITS));
+    setPayError(null);
+  }
+  function payBackspace() {
+    setReceived((prev) => prev.slice(0, -1));
+  }
+  function payClear() {
+    setReceived('');
+  }
+  function paySet(n) {
+    setReceived(String(n));
+    setPayError(null);
+  }
+
+  // ยืนยันขาย: เรียกฟังก์ชัน checkout_pos_order ในฐานข้อมูล
+  // ฟังก์ชันนี้ตรวจสต็อกตามสูตร สร้างบิล และตัดสต็อกให้ในครั้งเดียว ถ้าสต็อกไม่พอจะ error พร้อมบอกวัตถุดิบที่ขาด
+  async function confirmPay() {
+    if (saving || cart.length === 0 || receivedNum < cartTotal) return;
     setSaving(true);
-    setMessage(null);
+    setPayError(null);
     const { error } = await supabase.rpc('checkout_pos_order', {
       p_order_no: `ORD-${Date.now()}`,
       p_items: cart.map((c) => ({ menu_item_id: c.id, qty: c.qty })),
     });
     setSaving(false);
     if (error) {
-      setMessage({ type: 'error', text: 'ขายไม่สำเร็จ: ' + error.message });
+      setPayError('ขายไม่สำเร็จ: ' + error.message);
       return;
     }
-    setMessage({
-      type: 'success',
-      text: `ขายสำเร็จ รวม ${cartTotal.toLocaleString('th-TH')} บาท`,
-    });
+    setPaid({ total: cartTotal, received: receivedNum, change: receivedNum - cartTotal });
     setCart([]);
     loadMenu(); // โหลดจำนวนที่ขายได้อีกใหม่
   }
@@ -421,13 +505,160 @@ export default function SellPage() {
           ยอดรวม: <strong>{cartTotal.toLocaleString('th-TH')}</strong> บาท
         </p>
         <button
-          onClick={handleCheckout}
-          disabled={saving || cart.length === 0}
+          onClick={openPay}
+          disabled={cart.length === 0}
           style={{ ...tap, width: '100%', minHeight: 60, fontSize: '1.3rem' }}
         >
-          {saving ? 'กำลังบันทึก...' : 'ขาย'}
+          ขาย
         </button>
       </div>
+
+      {/* ป๊อปอัปรับเงิน: ใส่ยอดเงินที่ได้รับด้วยแป้นตัวเลข ระบบคำนวณเงินทอนให้ */}
+      {payOpen && (
+        <div style={overlay} role="dialog" aria-modal="true">
+          <div style={modalBox}>
+            {paid ? (
+              <>
+                <h2 style={{ fontSize: '1.4rem', color: '#166534', marginBottom: 12 }}>ขายสำเร็จ</h2>
+                <div style={rowStyle}>
+                  <span>ยอดรวม</span>
+                  <strong>{fmt(paid.total)} บาท</strong>
+                </div>
+                <div style={rowStyle}>
+                  <span>รับเงิน</span>
+                  <strong>{fmt(paid.received)} บาท</strong>
+                </div>
+                <div
+                  style={{
+                    background: '#dcfce7',
+                    color: '#166534',
+                    borderRadius: 12,
+                    padding: 16,
+                    textAlign: 'center',
+                    margin: '14px 0',
+                  }}
+                >
+                  <div>เงินทอน</div>
+                  <div style={{ fontSize: '3.4rem', fontWeight: 700, lineHeight: 1.1 }}>{fmt(paid.change)}</div>
+                  <div>บาท</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePay}
+                  style={{ ...tap, width: '100%', minHeight: 60, fontSize: '1.3rem' }}
+                >
+                  เสร็จสิ้น
+                </button>
+              </>
+            ) : (
+              <>
+                <h2 style={{ fontSize: '1.4rem', marginBottom: 8 }}>รับเงิน</h2>
+                <div style={rowStyle}>
+                  <span>ยอดที่ต้องชำระ</span>
+                  <strong style={{ fontSize: '1.6rem' }}>{fmt(cartTotal)} บาท</strong>
+                </div>
+
+                <div style={{ background: '#f3f4f6', borderRadius: 12, padding: '8px 14px', margin: '8px 0' }}>
+                  <div className="muted" style={{ fontSize: '0.85rem' }}>
+                    รับเงินมา
+                  </div>
+                  <div style={{ fontSize: '2.4rem', fontWeight: 700, lineHeight: 1.2, textAlign: 'right' }}>
+                    {fmt(receivedNum)} <span style={{ fontSize: '1rem', fontWeight: 400 }}>บาท</span>
+                  </div>
+                </div>
+
+                {/* สรุปเงินทอน / ยอดที่ยังขาด */}
+                {received === '' ? (
+                  <div className="muted" style={{ textAlign: 'center', padding: '8px 0' }}>
+                    กรอกยอดเงินที่ได้รับ
+                  </div>
+                ) : receivedNum >= cartTotal ? (
+                  <div
+                    style={{
+                      background: '#dcfce7',
+                      color: '#166534',
+                      borderRadius: 10,
+                      padding: '8px 12px',
+                      textAlign: 'center',
+                      fontSize: '1.2rem',
+                    }}
+                  >
+                    เงินทอน <strong style={{ fontSize: '1.6rem' }}>{fmt(receivedNum - cartTotal)}</strong> บาท
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      background: '#fee2e2',
+                      color: '#991b1b',
+                      borderRadius: 10,
+                      padding: '8px 12px',
+                      textAlign: 'center',
+                      fontSize: '1.2rem',
+                    }}
+                  >
+                    ยังขาดอีก <strong style={{ fontSize: '1.6rem' }}>{fmt(cartTotal - receivedNum)}</strong> บาท
+                  </div>
+                )}
+
+                {/* ปุ่มลัดแบงก์ */}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
+                  <button type="button" style={quickBtn} onClick={() => paySet(cartTotal)}>
+                    พอดี
+                  </button>
+                  {[20, 50, 100, 500, 1000].map((n) => (
+                    <button key={n} type="button" style={quickBtn} onClick={() => paySet(n)}>
+                      {fmt(n)}
+                    </button>
+                  ))}
+                </div>
+
+                {/* แป้นตัวเลข */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                    <button key={d} type="button" style={keyBtn} onClick={() => payDigit(d)}>
+                      {d}
+                    </button>
+                  ))}
+                  <button type="button" style={{ ...keyBtn, fontSize: '1.05rem' }} onClick={payClear}>
+                    ล้าง
+                  </button>
+                  <button type="button" style={keyBtn} onClick={() => payDigit('0')}>
+                    0
+                  </button>
+                  <button type="button" style={keyBtn} onClick={payBackspace}>
+                    ⌫
+                  </button>
+                </div>
+
+                {payError && (
+                  <div className="message error" style={{ marginTop: 10, marginBottom: 0 }}>
+                    {payError}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                  <button
+                    type="button"
+                    onClick={closePay}
+                    disabled={saving}
+                    style={{ ...tap, flex: 1, minHeight: 56, fontSize: '1.1rem', background: '#6b7280' }}
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmPay}
+                    disabled={saving || received === '' || receivedNum < cartTotal}
+                    style={{ ...tap, flex: 2, minHeight: 56, fontSize: '1.2rem' }}
+                  >
+                    {saving ? 'กำลังบันทึก...' : 'ยืนยันขาย'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
