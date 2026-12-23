@@ -18,7 +18,12 @@ function typeRank(t) {
 
 // ---- สไตล์ปุ่มขนาดใหญ่สำหรับสัมผัสบน iPad ----
 // touchAction: กัน iPad ซูมเมื่อกดปุ่มรัวๆ, userSelect: กันข้อความถูกเลือกค้าง
-const tap = { touchAction: 'manipulation', userSelect: 'none', WebkitUserSelect: 'none' };
+const tap = {
+  touchAction: 'manipulation',
+  userSelect: 'none',
+  WebkitUserSelect: 'none',
+  fontFamily: 'inherit', // ให้ปุ่มใช้ฟอนต์เดียวกับทั้งเว็บ (Prompt)
+};
 
 const chip = (active) => ({
   ...tap,
@@ -243,7 +248,7 @@ export default function SellPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
             gap: 10,
             marginBottom: 16,
           }}
@@ -259,9 +264,20 @@ export default function SellPage() {
                 style={itemBtn(p.id === selectedId, out)}
                 onClick={() => setSelectedId(p.id)}
               >
-                <div style={{ fontWeight: 600 }}>{p.name}</div>
-                <div>{Number(p.price).toLocaleString('th-TH')} บาท</div>
-                <div className="muted" style={{ fontSize: '0.9rem' }}>
+                {/* ชื่อเมนู: ใหญ่และหนา / ราคาและจำนวนคงเหลือ: ตัวเล็ก */}
+                <div style={{ fontWeight: 700, fontSize: '1.5rem', lineHeight: 1.25, overflowWrap: 'anywhere' }}>
+                  {p.name}
+                </div>
+                <div style={{ fontSize: '0.85rem', color: '#6b7280', marginTop: 6 }}>
+                  {Number(p.price).toLocaleString('th-TH')} บาท
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.8rem',
+                    color: out ? '#dc2626' : '#6b7280',
+                    fontWeight: out ? 600 : 400,
+                  }}
+                >
                   {out ? 'หมด' : p.sellable_qty != null ? `ขายได้อีก ${p.sellable_qty}` : ''}
                 </div>
               </button>
