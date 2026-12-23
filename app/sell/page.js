@@ -49,8 +49,8 @@ const itemBtn = (active, disabled) => ({
 
 const keyBtn = {
   ...tap,
-  minHeight: 64,
-  fontSize: '1.6rem',
+  minHeight: 52,
+  fontSize: '1.3rem',
   background: '#fff',
   color: '#222',
   border: '1px solid #d1d5db',
@@ -59,13 +59,13 @@ const keyBtn = {
 
 const stepBtn = {
   ...tap,
-  width: 64,
-  minHeight: 64,
-  fontSize: '2rem',
+  width: 48,
+  minHeight: 48,
+  fontSize: '1.5rem',
   background: '#e5e7eb',
   color: '#222',
   border: 'none',
-  borderRadius: 12,
+  borderRadius: 10,
   padding: 0,
 };
 
@@ -228,198 +228,189 @@ export default function SellPage() {
 
       {message && <div className={`message ${message.type}`}>{message.text}</div>}
 
-      {/* iPad แนวนอน/แนวตั้ง: ซ้าย = เลือกสินค้า, ขวา = จำนวน + ตะกร้า (จอแคบจะเรียงต่อกัน) */}
-      <div className="sell-layout">
-        {/* ซ้าย: เลือกชนิด แล้วเลือกส่วนผสม */}
-        <div className="card">
-          <label>1. เลือกชนิด</label>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
-            {types.map((t) => (
-              <button key={t} type="button" style={chip(t === currentType)} onClick={() => chooseType(t)}>
-                {t}
-              </button>
-            ))}
-          </div>
+      {/* เรียงต่อกันในแนวตั้ง: 1 ชนิด -> 2 ส่วนผสม -> 3 จำนวน -> ตะกร้า */}
+      <div className="card">
+        <label>1. เลือกชนิด</label>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+          {types.map((t) => (
+            <button key={t} type="button" style={chip(t === currentType)} onClick={() => chooseType(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
 
-          <label>2. เลือกส่วนผสม</label>
-          <div
+        <label>2. เลือกส่วนผสม</label>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+            gap: 10,
+            marginBottom: 16,
+          }}
+        >
+          {items.length === 0 && <span className="muted">ไม่มีรายการ</span>}
+          {items.map((p) => {
+            const out = p.sellable_qty === 0;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                disabled={out}
+                style={itemBtn(p.id === selectedId, out)}
+                onClick={() => setSelectedId(p.id)}
+              >
+                <div style={{ fontWeight: 600 }}>{p.name}</div>
+                <div>{Number(p.price).toLocaleString('th-TH')} บาท</div>
+                <div className="muted" style={{ fontSize: '0.9rem' }}>
+                  {out ? 'หมด' : p.sellable_qty != null ? `ขายได้อีก ${p.sellable_qty}` : ''}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 3. จำนวน: แถวเล็กๆ แตะที่ตัวเลขเพื่อเปิดแป้นตัวเลข */}
+        <label>3. จำนวน</label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" style={stepBtn} onClick={() => step(-1)}>
+            −
+          </button>
+          <button
+            type="button"
+            onClick={togglePad}
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-              gap: 10,
+              ...tap,
+              width: 88,
+              minHeight: 48,
+              fontSize: '1.5rem',
+              fontWeight: 700,
+              background: showPad ? '#dbeafe' : '#f3f4f6',
+              color: '#222',
+              border: showPad ? '2px solid #2563eb' : '1px solid #d1d5db',
+              borderRadius: 10,
+              padding: 0,
             }}
           >
-            {items.length === 0 && <span className="muted">ไม่มีรายการ</span>}
-            {items.map((p) => {
-              const out = p.sellable_qty === 0;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={out}
-                  style={itemBtn(p.id === selectedId, out)}
-                  onClick={() => setSelectedId(p.id)}
-                >
-                  <div style={{ fontWeight: 600 }}>{p.name}</div>
-                  <div>{Number(p.price).toLocaleString('th-TH')} บาท</div>
-                  <div className="muted" style={{ fontSize: '0.9rem' }}>
-                    {out ? 'หมด' : p.sellable_qty != null ? `ขายได้อีก ${p.sellable_qty}` : ''}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+            {qty || '0'}
+          </button>
+          <button type="button" style={stepBtn} onClick={() => step(1)}>
+            +
+          </button>
+          <span style={{ flex: 1, minWidth: 160 }}>
+            {selected ? (
+              <>
+                <strong>{selected.name}</strong> ({typeOf(selected)}) · {lineTotal.toLocaleString('th-TH')} บาท
+              </>
+            ) : (
+              <span className="muted">ยังไม่ได้เลือกรายการ</span>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={addToCart}
+            disabled={!selected}
+            style={{ ...tap, minHeight: 48, padding: '0 24px', fontSize: '1.1rem' }}
+          >
+            เพิ่มลงตะกร้า
+          </button>
         </div>
 
-        {/* ขวา: จำนวน (แป้นตัวเลข) และตะกร้า */}
-        <div>
-          <div className="card">
-            <label>3. จำนวน</label>
-            <p style={{ minHeight: 28, marginBottom: 8 }}>
-              {selected ? (
-                <>
-                  <strong>{selected.name}</strong> ({typeOf(selected)}) · {lineTotal.toLocaleString('th-TH')} บาท
-                </>
-              ) : (
-                <span className="muted">ยังไม่ได้เลือกรายการ</span>
-              )}
-            </p>
+        {!showPad && (
+          <p className="muted" style={{ fontSize: '0.85rem', marginTop: 6 }}>
+            แตะที่ตัวเลขเพื่อพิมพ์จำนวน
+          </p>
+        )}
 
-            {/* ปุ่ม − จำนวน + */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-              <button type="button" style={stepBtn} onClick={() => step(-1)}>
-                −
+        {/* แป้นตัวเลข 0-9 (ขึ้นหลังจากแตะที่ตัวเลขจำนวน) */}
+        {showPad && (
+          <div style={{ marginTop: 10, maxWidth: 280 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 6 }}>
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                <button key={d} type="button" style={keyBtn} onClick={() => pressDigit(d)}>
+                  {d}
+                </button>
+              ))}
+              <button type="button" style={{ ...keyBtn, fontSize: '1.05rem' }} onClick={clearQty}>
+                ล้าง
               </button>
-              <button
-                type="button"
-                onClick={togglePad}
-                style={{
-                  ...tap,
-                  flex: 1,
-                  minHeight: 64,
-                  fontSize: '2.4rem',
-                  fontWeight: 700,
-                  background: showPad ? '#dbeafe' : '#f3f4f6',
-                  color: '#222',
-                  border: showPad ? '2px solid #2563eb' : '1px solid #d1d5db',
-                  borderRadius: 12,
-                  padding: 0,
-                }}
-              >
-                {qty || '0'}
+              <button type="button" style={keyBtn} onClick={() => pressDigit('0')}>
+                0
               </button>
-              <button type="button" style={stepBtn} onClick={() => step(1)}>
-                +
+              <button type="button" style={keyBtn} onClick={backspace}>
+                ⌫
               </button>
             </div>
-
-            {!showPad && (
-              <p className="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
-                แตะที่ตัวเลขเพื่อพิมพ์จำนวน
-              </p>
-            )}
-
-            {/* แป้นตัวเลข 0-9 (ขึ้นหลังจากแตะที่ตัวเลขจำนวน) */}
-            {showPad && (
-              <div style={{ marginBottom: 12 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 8 }}>
-                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                    <button key={d} type="button" style={keyBtn} onClick={() => pressDigit(d)}>
-                      {d}
-                    </button>
-                  ))}
-                  <button type="button" style={{ ...keyBtn, fontSize: '1.2rem' }} onClick={clearQty}>
-                    ล้าง
-                  </button>
-                  <button type="button" style={keyBtn} onClick={() => pressDigit('0')}>
-                    0
-                  </button>
-                  <button type="button" style={keyBtn} onClick={backspace}>
-                    ⌫
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPad(false)}
-                  style={{ ...tap, width: '100%', minHeight: 52, fontSize: '1.1rem', background: '#6b7280' }}
-                >
-                  ตกลง
-                </button>
-              </div>
-            )}
-
             <button
               type="button"
-              onClick={addToCart}
-              disabled={!selected}
-              style={{ ...tap, width: '100%', minHeight: 56, fontSize: '1.2rem' }}
+              onClick={() => setShowPad(false)}
+              style={{ ...tap, width: '100%', minHeight: 44, fontSize: '1rem', background: '#6b7280' }}
             >
-              เพิ่มลงตะกร้า
+              ตกลง
             </button>
           </div>
+        )}
+      </div>
 
-          {/* ตะกร้า */}
-          <div className="card">
-            <h2 style={{ fontSize: '1.1rem', marginBottom: 8 }}>ตะกร้า</h2>
-            {cart.length === 0 ? (
-              <p className="muted">ยังไม่มีรายการ</p>
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>สินค้า</th>
-                    <th className="text-right">จำนวน</th>
-                    <th className="text-right">รวม</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cart.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        {c.name} ({c.size})
-                        <div className="muted" style={{ fontSize: '0.85rem' }}>
-                          {c.price.toLocaleString('th-TH')} บาท
-                        </div>
-                      </td>
-                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                        <button type="button" style={miniBtn} onClick={() => changeCartQty(c.id, -1)}>
-                          −
-                        </button>
-                        <span style={{ display: 'inline-block', minWidth: 32, textAlign: 'center' }}>{c.qty}</span>
-                        <button type="button" style={miniBtn} onClick={() => changeCartQty(c.id, 1)}>
-                          +
-                        </button>
-                      </td>
-                      <td className="text-right">{(c.price * c.qty).toLocaleString('th-TH')}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn-danger"
-                          style={{ ...tap, minHeight: 44 }}
-                          onClick={() => removeFromCart(c.id)}
-                        >
-                          ลบ
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+      {/* ตะกร้า */}
+      <div className="card">
+        <h2 style={{ fontSize: '1.1rem', marginBottom: 8 }}>ตะกร้า</h2>
+        {cart.length === 0 ? (
+          <p className="muted">ยังไม่มีรายการ</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>สินค้า</th>
+                <th className="text-right">จำนวน</th>
+                <th className="text-right">รวม</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {cart.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    {c.name} ({c.size})
+                    <div className="muted" style={{ fontSize: '0.85rem' }}>
+                      {c.price.toLocaleString('th-TH')} บาท
+                    </div>
+                  </td>
+                  <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                    <button type="button" style={miniBtn} onClick={() => changeCartQty(c.id, -1)}>
+                      −
+                    </button>
+                    <span style={{ display: 'inline-block', minWidth: 32, textAlign: 'center' }}>{c.qty}</span>
+                    <button type="button" style={miniBtn} onClick={() => changeCartQty(c.id, 1)}>
+                      +
+                    </button>
+                  </td>
+                  <td className="text-right">{(c.price * c.qty).toLocaleString('th-TH')}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ ...tap, minHeight: 44 }}
+                      onClick={() => removeFromCart(c.id)}
+                    >
+                      ลบ
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
 
-            <p style={{ fontSize: '1.5rem', margin: '12px 0' }}>
-              ยอดรวม: <strong>{cartTotal.toLocaleString('th-TH')}</strong> บาท
-            </p>
-            <button
-              onClick={handleCheckout}
-              disabled={saving || cart.length === 0}
-              style={{ ...tap, width: '100%', minHeight: 64, fontSize: '1.3rem' }}
-            >
-              {saving ? 'กำลังบันทึก...' : 'ขาย'}
-            </button>
-          </div>
-        </div>
+        <p style={{ fontSize: '1.5rem', margin: '12px 0' }}>
+          ยอดรวม: <strong>{cartTotal.toLocaleString('th-TH')}</strong> บาท
+        </p>
+        <button
+          onClick={handleCheckout}
+          disabled={saving || cart.length === 0}
+          style={{ ...tap, width: '100%', minHeight: 60, fontSize: '1.3rem' }}
+        >
+          {saving ? 'กำลังบันทึก...' : 'ขาย'}
+        </button>
       </div>
     </div>
   );
