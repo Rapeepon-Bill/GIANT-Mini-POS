@@ -192,3 +192,11 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* ใช้ฟอนต์เดียวกันทั้งเว็บ รวมถึงปุ่มและช่องกรอก (ปกติปุ่มจะใช้ฟอนต์ของระบบ) */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
