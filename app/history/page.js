@@ -241,7 +241,101 @@ const smallBtn = {
   borderRadius: 8,
   padding: 0,
 };
+// ---- เลือกวันที่แบบ วัน / เดือน / ปี (แสดงเรียงนี้เสมอ ไม่ขึ้นกับภาษาของเครื่อง) ----
+const MONTHS_TH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const selectStyle = { flex: 1, minWidth: 0, minHeight: 44, fontFamily: 'inherit' };
+const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
 
+// value / onChange ใช้รูปแบบ YYYY-MM-DD (ค.ศ.) เหมือนเดิม จึงไม่กระทบส่วน Export
+function DateSelect({ value, onChange }) {
+  const [y, m, d] = value ? value.slice(0, 10).split('-').map(Number) : [];
+  const thisYear = new Date().getFullYear();
+  const years = [];
+  for (let yy = thisYear - 3; yy <= thisYear + 1; yy++) years.push(yy);
+  if (y && !years.includes(y)) years.push(y);
+  years.sort((a, b) => a - b);
+  const dayCount = y && m ? daysInMonth(y, m) : 31;
+
+  function change(next) {
+    const today = new Date();
+    const ny = next.y ?? y ?? today.getFullYear();
+    const nm = next.m ?? m ?? today.getMonth() + 1;
+    const nd = Math.min(next.d ?? d ?? today.getDate(), daysInMonth(ny, nm)); // วันที่เกินเดือนนั้นให้ปรับลง
+    onChange(`${ny}-${pad(nm)}-${pad(nd)}`);
+  }
+
+  return (
+    <div style={{ display: 'flex', gap: 6 }}>
+      <select value={d || ''} onChange={(e) => change({ d: Number(e.target.value) })} style={selectStyle}>
+        <option value="" disabled>
+          วัน
+        </option>
+        {Array.from({ length: dayCount }, (_, i) => i + 1).map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+      <select value={m || ''} onChange={(e) => change({ m: Number(e.target.value) })} style={{ ...selectStyle, flex: 1.3 }}>
+        <option value="" disabled>
+          เดือน
+        </option>
+        {MONTHS_TH.map((name, i) => (
+          <option key={name} value={i + 1}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <select value={y || ''} onChange={(e) => change({ y: Number(e.target.value) })} style={{ ...selectStyle, flex: 1.2 }}>
+        <option value="" disabled>
+          ปี
+        </option>
+        {years.map((yy) => (
+          <option key={yy} value={yy}>
+            {yy}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+// วันที่ + เวลา (24 ชั่วโมง) value / onChange รูปแบบ YYYY-MM-DDTHH:mm
+function DateTimeSelect({ value, onChange }) {
+  const [datePart, timePart] = (value || '').split('T');
+  const [hh, mm] = (timePart || '').split(':');
+  return (
+    <div>
+      <DateSelect value={datePart} onChange={(dv) => onChange(`${dv}T${timePart || '00:00'}`)} />
+      <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' }}>
+        <select
+          value={hh || ''}
+          onChange={(e) => onChange(`${datePart}T${e.target.value}:${mm || '00'}`)}
+          style={selectStyle}
+        >
+          {Array.from({ length: 24 }, (_, i) => pad(i)).map((h) => (
+            <option key={h} value={h}>
+              {h}
+            </option>
+          ))}
+        </select>
+        <span>:</span>
+        <select
+          value={mm || ''}
+          onChange={(e) => onChange(`${datePart}T${hh || '00'}:${e.target.value}`)}
+          style={selectStyle}
+        >
+          {Array.from({ length: 60 }, (_, i) => pad(i)).map((mi) => (
+            <option key={mi} value={mi}>
+              {mi}
+            </option>
+          ))}
+        </select>
+        <span className="muted">น.</span>
+      </div>
+    </div>
+  );
+}
 export default function HistoryPage() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -485,13 +579,13 @@ export default function HistoryPage() {
       {/* Export เป็น Excel */}
       <div className="card">
         <div className="form-row" style={{ alignItems: 'flex-end' }}>
-          <div>
-            <label>Export ตั้งแต่วันที่</label>
-            <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+                    <div style={{ minWidth: 260 }}>
+            <label>Export ตั้งแต่วันที่ (วัน / เดือน / ปี)</label>
+            <DateSelect value={fromDate} onChange={setFromDate} />
           </div>
-          <div>
+          <div style={{ minWidth: 260 }}>
             <label>ถึงวันที่</label>
-            <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            <DateSelect value={toDate} onChange={setToDate} />
           </div>
           <div>
             <button onClick={handleExport} disabled={exporting}>
@@ -561,13 +655,10 @@ export default function HistoryPage() {
               {editing.order_no}
             </p>
 
-            <label>วันและเวลาที่ขาย</label>
-            <input
-              type="datetime-local"
-              value={editDate}
-              onChange={(e) => setEditDate(e.target.value)}
-              style={{ marginBottom: 12 }}
-            />
+                      <label>วันและเวลาที่ขาย</label>
+            <div style={{ marginBottom: 12 }}>
+              <DateTimeSelect value={editDate} onChange={setEditDate} />
+            </div>
 
             <label>รายการในบิล</label>
             {editLines.length === 0 ? (
