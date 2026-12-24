@@ -104,6 +104,7 @@ function buildExportWorkbook(XLSX, { lines, moves, stock, fromDate, toDate }) {
   // --- ตรวจยอด ---
   const orderTotals = new Map();
   for (const r of lines) {
+    if (!r.item_id) continue; // บิลที่ยกเลิกแล้ว (ไม่มีรายการ) ไม่นับ
     if (!orderTotals.has(r.order_id)) orderTotals.set(r.order_id, Number(r.total_amount || 0));
   }
   const totalSales = [...orderTotals.values()].reduce((a, b) => a + b, 0);
@@ -185,13 +186,80 @@ async function fetchAll(table, orderCols, fromIso, toIso) {
   return rows;
 }
 
+// ---- ป๊อปอัปแก้ไขบิล ----
+const SIZE_ORDER = ['S', 'M', 'L', 'XL', 'SS', 'ซอง', 'แยกชิ้น'];
+const fmt = (n) => Number(n).toLocaleString('th-TH');
+
+const tap = {
+  touchAction: 'manipulation',
+  userSelect: 'none',
+  WebkitUserSelect: 'none',
+  fontFamily: 'inherit',
+};
+
+const overlay = {
+  position: 'fixed',
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+  background: 'rgba(0, 0, 0, 0.5)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: 12,
+  zIndex: 1000,
+};
+
+const modalBox = {
+  background: '#fff',
+  borderRadius: 16,
+  padding: 18,
+  width: '100%',
+  maxWidth: 560,
+  maxHeight: '94vh',
+  overflowY: 'auto',
+  boxShadow: '0 10px 30px rgba(0, 0, 0, 0.3)',
+};
+
+const lineRow = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  padding: '8px 0',
+  borderBottom: '1px solid #eee',
+};
+
+const smallBtn = {
+  ...tap,
+  minWidth: 44,
+  minHeight: 44,
+  fontSize: '1.3rem',
+  background: '#e5e7eb',
+  color: '#222',
+  border: 'none',
+  borderRadius: 8,
+  padding: 0,
+};
+
 export default function HistoryPage() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);
+
+  // ---- แก้ไขบิล ----
+  const [editing, setEditing] = useState(null); // บิลที่กำลังแก้ไข
+  const [editLines, setEditLines] = useState([]); // [{ menu_item_id, name, size, unit_price, qty }]
+  const [editDate, setEditDate] = useState(''); // YYYY-MM-DDTHH:mm
+  const [editDateOrig, setEditDateOrig] = useState('');
+  const [menuList, setMenuList] = useState([]);
+  const [addId, setAddId] = useState('');
+  const [editError, setEditError] = useState(null);
+  const [editSaving, setEditSaving] = useState(false);
 
   // ช่วงวันที่เริ่มต้นสำหรับ Export = วันที่ 1 ของเดือนนี้ ถึง วันนี้
   useEffect(() => {
@@ -200,39 +268,166 @@ export default function HistoryPage() {
     setToDate(dateStr(now));
   }, []);
 
-  useEffect(() => {
-    async function load() {
-      // view pos_order_history: 1 แถวต่อ 1 รายการในบิล เรียงบิลล่าสุดก่อน
-      const { data, error } = await supabase
-        .from('pos_order_history')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .order('item_id', { ascending: true });
-      if (error) {
-        setError('โหลดประวัติการขายไม่สำเร็จ: ' + error.message);
-        setLoading(false);
-        return;
-      }
-      const map = new Map();
-      for (const r of data || []) {
-        if (!map.has(r.order_id)) {
-          map.set(r.order_id, {
-            id: r.order_id,
-            order_no: r.order_no,
-            total: Number(r.total_amount || 0),
-            created_at: r.created_at,
-            lines: [],
-          });
-        }
-        if (r.item_id) map.get(r.order_id).lines.push(r);
-      }
-      setOrders([...map.values()]);
+  // view pos_order_history: 1 แถวต่อ 1 รายการในบิล เรียงบิลล่าสุดก่อน
+  async function loadOrders() {
+    const { data, error } = await supabase
+      .from('pos_order_history')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .order('item_id', { ascending: true });
+    if (error) {
+      setError('โหลดประวัติการขายไม่สำเร็จ: ' + error.message);
       setLoading(false);
+      return;
     }
-    load();
+    const map = new Map();
+    for (const r of data || []) {
+      if (!map.has(r.order_id)) {
+        map.set(r.order_id, {
+          id: r.order_id,
+          order_no: r.order_no,
+          total: Number(r.total_amount || 0),
+          created_at: r.created_at,
+          lines: [],
+        });
+      }
+      if (r.item_id) map.get(r.order_id).lines.push(r);
+    }
+    setOrders([...map.values()]);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    loadOrders();
   }, []);
 
-  const grandTotal = orders.reduce((sum, o) => sum + o.total, 0);
+  // ล็อกการเลื่อนหน้าจอด้านหลัง ขณะที่ป๊อปอัปเปิดอยู่
+  useEffect(() => {
+    if (!editing) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [editing]);
+
+  // ยอดขายรวม นับเฉพาะบิลที่ยังมีรายการ
+  const activeOrders = orders.filter((o) => o.lines.length > 0);
+  const grandTotal = activeOrders.reduce((sum, o) => sum + o.total, 0);
+
+  // ---- เปิด/ปิดป๊อปอัปแก้ไขบิล ----
+  async function openEdit(o) {
+    setError(null);
+    if (o.lines.some((l) => l.menu_item_id == null)) {
+      setError('ต้องรัน SQL อัปเดต view pos_order_history ใน Supabase ก่อน (ตามขั้นตอนแก้ไขบิล) จึงจะแก้ไขบิลได้');
+      return;
+    }
+    setNotice(null);
+    setEditing(o);
+    setEditLines(
+      o.lines.map((l) => ({
+        menu_item_id: l.menu_item_id,
+        name: l.item_name,
+        size: l.size_label,
+        unit_price: Number(l.unit_price),
+        qty: String(l.qty),
+      }))
+    );
+    const d = new Date(o.created_at);
+    const v = `${dateStr(d)}T${timeStr(d)}`;
+    setEditDate(v);
+    setEditDateOrig(v);
+    setAddId('');
+    setEditError(null);
+
+    // โหลดรายการเมนูไว้ให้เลือกเพิ่ม (โหลดครั้งแรกครั้งเดียว)
+    if (menuList.length === 0) {
+      const { data } = await supabase
+        .from('pos_menu')
+        .select('id, sku_code, name, size_label, sale_category, price')
+        .eq('is_active', true);
+      setMenuList(
+        (data || []).sort((a, b) => (a.sku_code || '').localeCompare(b.sku_code || '', undefined, { numeric: true }))
+      );
+    }
+  }
+
+  function closeEdit() {
+    if (editSaving) return;
+    setEditing(null);
+  }
+
+  // ---- แก้ไขรายการในบิล ----
+  const qtyOf = (l) => parseInt(l.qty || '0', 10) || 0;
+
+  function setLineQty(i, value) {
+    const digits = value.replace(/\D/g, '').slice(0, 3);
+    setEditLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, qty: digits } : l)));
+  }
+  function stepLine(i, delta) {
+    setEditLines((prev) =>
+      prev.map((l, idx) => (idx === i ? { ...l, qty: String(Math.max(0, qtyOf(l) + delta)) } : l))
+    );
+  }
+  function removeLine(i) {
+    setEditLines((prev) => prev.filter((_, idx) => idx !== i));
+  }
+  function addLine() {
+    const m = menuList.find((x) => String(x.id) === addId);
+    if (!m) return;
+    // ถ้าเมนูนี้เคยอยู่ในบิลเดิม ระบบจะคงราคาเดิมของบิลไว้ จึงแสดงราคาเดิม
+    const orig = editing.lines.find((l) => l.menu_item_id === m.id);
+    setEditLines((prev) => {
+      const at = prev.findIndex((l) => l.menu_item_id === m.id);
+      if (at >= 0) {
+        return prev.map((l, idx) => (idx === at ? { ...l, qty: String(qtyOf(l) + 1) } : l));
+      }
+      return [
+        ...prev,
+        {
+          menu_item_id: m.id,
+          name: m.name,
+          size: m.size_label,
+          unit_price: orig ? Number(orig.unit_price) : Number(m.price),
+          qty: '1',
+        },
+      ];
+    });
+    setAddId('');
+  }
+
+  const editTotal = editLines.reduce((sum, l) => sum + l.unit_price * qtyOf(l), 0);
+
+  // บันทึก: เรียกฟังก์ชัน edit_pos_order ในฐานข้อมูล
+  // ฟังก์ชันนี้ปรับสต็อกตามผลต่างให้เอง ถ้าสต็อกไม่พอสำหรับการแก้ไขจะ error และไม่เปลี่ยนอะไรเลย
+  async function saveEdit(cancelBill = false) {
+    const items = cancelBill
+      ? []
+      : editLines.map((l) => ({ menu_item_id: l.menu_item_id, qty: qtyOf(l) })).filter((i) => i.qty > 0);
+    const voiding = items.length === 0;
+    if (voiding) {
+      const text = cancelBill
+        ? `ยกเลิกบิล ${editing.order_no} และคืนสต็อกทั้งหมด ใช่หรือไม่?`
+        : 'บิลนี้ไม่มีรายการเหลือแล้ว จะถือว่ายกเลิกบิลและคืนสต็อกทั้งหมด ใช่หรือไม่?';
+      if (!window.confirm(text)) return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    const createdIso = editDate && editDate !== editDateOrig ? new Date(editDate).toISOString() : null;
+    const { error } = await supabase.rpc('edit_pos_order', {
+      p_order_id: editing.id,
+      p_items: items,
+      p_created_at: createdIso,
+    });
+    setEditSaving(false);
+    if (error) {
+      setEditError('แก้ไขไม่สำเร็จ: ' + error.message);
+      return;
+    }
+    setNotice(`${voiding ? 'ยกเลิก' : 'แก้ไข'}บิล ${editing.order_no} เรียบร้อย`);
+    setEditing(null);
+    await loadOrders();
+  }
 
   // Export เป็นไฟล์ Excel สำหรับวางลงไฟล์ GIANT_Dashboard (บัญชี ต้นทุน สต็อก)
   async function handleExport() {
@@ -266,14 +461,22 @@ export default function HistoryPage() {
     setExporting(false);
   }
 
+  // กลุ่มเมนูตาม Size สำหรับ dropdown เพิ่มรายการ
+  const menuSizes = [...new Set(menuList.map((m) => m.size_label))].sort((a, b) => {
+    const ia = SIZE_ORDER.indexOf(a);
+    const ib = SIZE_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
   return (
     <div>
       <h1>ประวัติการขาย</h1>
 
       {error && <div className="message error">{error}</div>}
+      {notice && <div className="message success">{notice}</div>}
 
       <div className="card">
-        <span className="muted">ยอดขายรวมทั้งหมด ({orders.length} บิล)</span>
+        <span className="muted">ยอดขายรวมทั้งหมด ({activeOrders.length} บิล)</span>
         <p style={{ fontSize: '1.6rem', fontWeight: 700 }}>
           {grandTotal.toLocaleString('th-TH')} บาท
         </p>
@@ -314,25 +517,167 @@ export default function HistoryPage() {
               <th>เลขที่บิล</th>
               <th>รายการ</th>
               <th className="text-right">ยอดรวม (บาท)</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {orders.map((o) => (
-              <tr key={o.id}>
+              <tr key={o.id} style={o.lines.length === 0 ? { opacity: 0.55 } : undefined}>
                 <td>{formatDateTime(o.created_at)}</td>
                 <td>{o.order_no}</td>
                 <td>
-                  {o.lines.map((l) => (
-                    <div key={l.item_id}>
-                      {l.item_name} ({l.size_label}) x{l.qty}
-                    </div>
-                  ))}
+                  {o.lines.length === 0 ? (
+                    <span className="muted">(ยกเลิกแล้ว)</span>
+                  ) : (
+                    o.lines.map((l) => (
+                      <div key={l.item_id}>
+                        {l.item_name} ({l.size_label}) x{l.qty}
+                      </div>
+                    ))
+                  )}
                 </td>
                 <td className="text-right">{o.total.toLocaleString('th-TH')}</td>
+                <td>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(o)}
+                    style={{ ...tap, minHeight: 44, padding: '0 16px' }}
+                  >
+                    แก้ไข
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+
+      {/* ป๊อปอัปแก้ไขบิล */}
+      {editing && (
+        <div style={overlay} role="dialog" aria-modal="true">
+          <div style={modalBox}>
+            <h2 style={{ fontSize: '1.3rem' }}>แก้ไขบิล</h2>
+            <p className="muted" style={{ marginBottom: 10 }}>
+              {editing.order_no}
+            </p>
+
+            <label>วันและเวลาที่ขาย</label>
+            <input
+              type="datetime-local"
+              value={editDate}
+              onChange={(e) => setEditDate(e.target.value)}
+              style={{ marginBottom: 12 }}
+            />
+
+            <label>รายการในบิล</label>
+            {editLines.length === 0 ? (
+              <p className="muted" style={{ marginBottom: 8 }}>
+                ไม่มีรายการ (ถ้ากดบันทึกจะถือว่ายกเลิกบิล)
+              </p>
+            ) : (
+              editLines.map((l, i) => (
+                <div key={l.menu_item_id} style={lineRow}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>
+                      {l.name} ({l.size})
+                    </div>
+                    <div className="muted" style={{ fontSize: '0.85rem' }}>
+                      {fmt(l.unit_price)} บาท/ถ้วย
+                    </div>
+                  </div>
+                  <button type="button" style={smallBtn} onClick={() => stepLine(i, -1)}>
+                    −
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={l.qty}
+                    onChange={(e) => setLineQty(i, e.target.value)}
+                    style={{ width: 64, textAlign: 'center', fontSize: '1.2rem', minHeight: 44 }}
+                  />
+                  <button type="button" style={smallBtn} onClick={() => stepLine(i, 1)}>
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    style={{ ...tap, minHeight: 44, padding: '0 12px' }}
+                    onClick={() => removeLine(i)}
+                  >
+                    ลบ
+                  </button>
+                </div>
+              ))
+            )}
+
+            <label style={{ marginTop: 12 }}>เพิ่มรายการ</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <select
+                value={addId}
+                onChange={(e) => setAddId(e.target.value)}
+                style={{ flex: 1, minHeight: 44, fontFamily: 'inherit' }}
+              >
+                <option value="">-- เลือกเมนู --</option>
+                {menuSizes.map((size) => (
+                  <optgroup key={size} label={`Size ${size}`}>
+                    {menuList
+                      .filter((m) => m.size_label === size)
+                      .map((m) => (
+                        <option key={m.id} value={String(m.id)}>
+                          {m.name} - {fmt(m.price)} บาท
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+              <button type="button" onClick={addLine} disabled={!addId} style={{ ...tap, minHeight: 44 }}>
+                เพิ่ม
+              </button>
+            </div>
+
+            <p style={{ fontSize: '1.3rem', margin: '14px 0 4px' }}>
+              ยอดรวมใหม่: <strong>{fmt(editTotal)}</strong> บาท
+            </p>
+            <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 8 }}>
+              ยอดเดิม {fmt(editing.total)} บาท · สต็อกจะถูกปรับตามส่วนต่างให้อัตโนมัติ
+            </p>
+
+            {editError && (
+              <div className="message error" style={{ marginBottom: 8 }}>
+                {editError}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => saveEdit(true)}
+                disabled={editSaving}
+                style={{ ...tap, minHeight: 52 }}
+              >
+                ยกเลิกทั้งบิล
+              </button>
+              <button
+                type="button"
+                onClick={closeEdit}
+                disabled={editSaving}
+                style={{ ...tap, minHeight: 52, background: '#6b7280', flex: 1 }}
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                onClick={() => saveEdit(false)}
+                disabled={editSaving}
+                style={{ ...tap, minHeight: 52, flex: 2, fontSize: '1.1rem' }}
+              >
+                {editSaving ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
